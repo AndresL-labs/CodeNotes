@@ -327,3 +327,70 @@ db.getCollection("sipsa_prices")
 ---
 
 > **Conclusión de la Guía:** Con estos 6 puntos ya tienes una base sólida para navegar por el ecosistema de datos de MongoDB, desde entender un documento JSON hasta optimizar reportes complejos de analítica.
+
+---
+
+## 7. Ejercicio Práctico: Consulta de Analítica Compleja
+
+### Escenario
+Necesitamos un reporte de los lotes de **Aguacate Hass** en la zona de **Antioquia** que tengan una humedad mayor al **60%**, agrupados por municipio, calculando el promedio de producción estimada y mostrando solo aquellos municipios donde el promedio sea mayor a 5 toneladas.
+
+### La Consulta (Pipeline de Agregación)
+```javascript
+use("agrotech_db");
+
+db.getCollection("monitoreo_lotes").aggregate([
+  // PASO 1: Filtrar (Match) por cultivo, ubicación y umbral de humedad
+  { 
+    $match: { 
+      cultivo: "Aguacate Hass",
+      departamento: "Antioquia",
+      "sensores.humedad": { $gt: 60 },
+      estado: { $ne: "Cosechado" } // Que sigan activos
+    } 
+  },
+
+  // PASO 2: Agrupar (Group) por municipio
+  { 
+    $group: {
+      _id: "$municipio", 
+      promedioProduccion: { $avg: "$estimado_toneladas" },
+      cantidadLotes: { $sum: 1 },
+      maxHumedadRegistrada: { $max: "$sensores.humedad" }
+    } 
+  },
+
+  // PASO 3: Filtrar grupos (Match post-agrupación)
+  // Solo municipios con promedio de producción alto
+  { 
+    $match: { 
+      promedioProduccion: { $gte: 5 } 
+    } 
+  },
+
+  // PASO 4: Dar formato a la salida (Project)
+  { 
+    $project: {
+      _id: 0, // Ocultar el ID interno de Mongo
+      municipio: "$_id",
+      produccion_media: { $round: ["$promedioProduccion", 2] },
+      lotes_activos: "$cantidadLotes",
+      alerta_humedad: "$maxHumedadRegistrada"
+    } 
+  },
+
+  // PASO 5: Ordenar (Sort) por producción de mayor a menor
+  { $sort: { produccion_media: -1 } }
+]);
+```
+
+---
+
+### Análisis del Código:
+
+1.  **Uso de Objetos Anidados:** Nota cómo accedemos a `sensores.humedad`. En MongoDB usamos el "Dot Notation" (punto) para entrar en subdocumentos.
+2.  **Operadores de Acumulación:** Usamos `$avg`, `$sum` y `$max` dentro del mismo `$group` para obtener múltiples métricas en un solo paso.
+3.  **Doble $match:** El primero filtra los **datos crudos** (eficiencia). El segundo filtra los **resultados calculados** (lógica de negocio).
+4.  **$project con $round:** Es ideal para reportes finales, entregando datos limpios y fáciles de leer en un dashboard o Excel.
+
+---
